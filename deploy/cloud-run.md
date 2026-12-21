@@ -51,7 +51,7 @@ The service URL is printed at the end of deploy. First request after idle may ta
 
 ## GitHub Actions
 
-[`.github/workflows/cloud-run-deploy.yml`](../.github/workflows/cloud-run-deploy.yml) runs `pixi run cloud-run-deploy` on every push to **`master`**.
+[`.github/workflows/cloud-run-deploy.yml`](../.github/workflows/cloud-run-deploy.yml) runs on every push to **`master`**: it **builds the Docker image on the GitHub runner**, pushes to Artifact Registry, then runs `deploy/cloud-run-deploy.sh` (deploy only). Local `pixi run cloud-run-deploy` still uses **Cloud Build** via `gcloud builds submit`.
 
 **Repository secret**
 
@@ -65,22 +65,11 @@ IAM & Admin → Service accounts → Create service account
 name github-deploy, id github-deploy
 Grant roles on **`github-deploy`** (project level):
 
-- Cloud Build Editor
-- Cloud Run Admin
-- Artifact Registry Writer
-- Service Account User
-- Storage Object Admin (upload to `gs://PROJECT_cloudbuild`)
-- **Service Usage Consumer** (`serviceusage.services.use`; GHA often fails without this)
+- **Artifact Registry Writer** (GHA `docker push`)
+- **Cloud Run Admin**
+- **Service Account User**
 
-If `gcloud builds submit` still reports forbidden access to `PROJECT_cloudbuild`, bind the bucket explicitly:
-
-```sh
-PROJECT=navigator-web-demo
-SA=github-deploy@${PROJECT}.iam.gserviceaccount.com
-gcloud storage buckets add-iam-policy-binding "gs://${PROJECT}_cloudbuild" \
-  --member="serviceAccount:$SA" \
-  --role=roles/storage.objectAdmin
-```
+Optional for local `pixi run cloud-run-deploy` only (Cloud Build upload): Cloud Build Editor, Storage Object Admin on `gs://PROJECT_cloudbuild`, Service Usage Consumer.
 
 Grant the **Cloud Build service account** `Cloud Run Admin` and `Service Account User` so it can push the image to Run after the build:
 ```

@@ -8,6 +8,12 @@ concurrency:
   group: cloud-run-deploy
   cancel-in-progress: false
 
+env:
+  GCP_PROJECT: navigator-web-demo
+  GCP_REGION: europe-west1
+  CLOUD_RUN_SERVICE: navigator-web-demo
+  IMAGE: europe-west1-docker.pkg.dev/navigator-web-demo/navigator/web-demo:latest
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -25,9 +31,15 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@v2
 
-      - uses: prefix-dev/setup-pixi@v0.8.10
-        with:
-          cache: true
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ env.GCP_REGION }}-docker.pkg.dev --quiet
 
-      - name: Build image and deploy to Cloud Run
-        run: pixi run cloud-run-deploy
+      - name: Build and push container image
+        run: |
+          docker build -t "${IMAGE}" .
+          docker push "${IMAGE}"
+
+      - name: Deploy to Cloud Run
+        run: bash deploy/cloud-run-deploy.sh
+        env:
+          CLOUD_RUN_IMAGE: ${{ env.IMAGE }}

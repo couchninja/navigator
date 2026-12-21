@@ -7,9 +7,11 @@ cd "$root"
 GCP_PROJECT="${GCP_PROJECT:-${GOOGLE_CLOUD_PROJECT:-navigator-web-demo}}"
 GCP_REGION="${GCP_REGION:-europe-west1}"
 SERVICE_NAME="${CLOUD_RUN_SERVICE:-navigator-web-demo}"
-image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/navigator/web-demo:latest"
+image="${CLOUD_RUN_IMAGE:-${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/navigator/web-demo:latest}"
 
-gcloud builds submit --tag "$image" --project="$GCP_PROJECT"
+if [[ -z "${CLOUD_RUN_IMAGE:-}" ]]; then
+  gcloud builds submit --tag "$image" --project="$GCP_PROJECT"
+fi
 
 gcloud run deploy "$SERVICE_NAME" \
   --image="$image" \
