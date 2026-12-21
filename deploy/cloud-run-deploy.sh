@@ -4,16 +4,16 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-GCP_PROJECT="${GCP_PROJECT:-navigator-web-demo}"
+GCP_PROJECT="${GCP_PROJECT:-${GOOGLE_CLOUD_PROJECT:-navigator-web-demo}}"
 GCP_REGION="${GCP_REGION:-europe-west1}"
 SERVICE_NAME="${CLOUD_RUN_SERVICE:-navigator-web-demo}"
 image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/navigator/web-demo:latest"
 
-gcloud config set project "$GCP_PROJECT"
-gcloud builds submit --tag "$image"
+gcloud builds submit --tag "$image" --project="$GCP_PROJECT"
 
 gcloud run deploy "$SERVICE_NAME" \
   --image="$image" \
+  --project="$GCP_PROJECT" \
   --region="$GCP_REGION" \
   --platform=managed \
   --allow-unauthenticated \

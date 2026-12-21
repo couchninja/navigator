@@ -22,7 +22,7 @@ Set project and region:
 export GCP_PROJECT=navigator-web-demo
 export GCP_REGION=europe-west1
 gcloud config set project "$GCP_PROJECT"
-gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com serviceusage.googleapis.com
 ```
 
 Create an Artifact Registry repo (once):
@@ -63,12 +63,24 @@ The service URL is printed at the end of deploy. First request after idle may ta
 
 IAM & Admin → Service accounts → Create service account
 name github-deploy, id github-deploy
-Grant roles (project level):
+Grant roles on **`github-deploy`** (project level):
+
 - Cloud Build Editor
 - Cloud Run Admin
 - Artifact Registry Writer
 - Service Account User
-- Storage Object Admin (Cloud Build source upload)
+- Storage Object Admin (upload to `gs://PROJECT_cloudbuild`)
+- **Service Usage Consumer** (`serviceusage.services.use`; GHA often fails without this)
+
+If `gcloud builds submit` still reports forbidden access to `PROJECT_cloudbuild`, bind the bucket explicitly:
+
+```sh
+PROJECT=navigator-web-demo
+SA=github-deploy@${PROJECT}.iam.gserviceaccount.com
+gcloud storage buckets add-iam-policy-binding "gs://${PROJECT}_cloudbuild" \
+  --member="serviceAccount:$SA" \
+  --role=roles/storage.objectAdmin
+```
 
 Grant the **Cloud Build service account** `Cloud Run Admin` and `Service Account User` so it can push the image to Run after the build:
 ```
