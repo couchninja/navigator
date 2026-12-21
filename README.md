@@ -1,3 +1,7 @@
+# Web frontend
+
+[Live demo](https://navigator-web-demo-739001194594.europe-west1.run.app/)
+
 # Cursor setup
 On raspberry + ubuntu, when the agent calls the terminal, the commands would hang indefenitely
 - Fixed by installing zsh: "sudo apt install zsh"
@@ -91,6 +95,16 @@ Install [pixi](https://pixi.sh), then from this directory:
 ```sh
 pixi install
 ```
+
+### Web demo (viewer only, no hub)
+
+Local:
+
+```sh
+pixi run web-demo
+```
+
+Deploy to Google Cloud Run (Docker image, scale to zero): see [deploy/cloud-run.md](deploy/cloud-run.md).
 
 Bluetooth must be enabled on this machine. On Linux, your user needs permission to use Bluetooth (usually automatic on desktop distros).
 

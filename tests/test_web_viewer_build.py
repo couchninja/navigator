@@ -45,7 +45,7 @@ def test_build_runs_npm_install_when_node_modules_missing(tmp_path: Path) -> Non
     ):
         build_web_viewer_if_ready()
     assert run.call_count == 2
-    assert run.call_args_list[0].args[0] == ["npm", "install"]
+    assert run.call_args_list[0].args[0] == ["npm", "ci"]
     assert run.call_args_list[1].args[0] == ["npm", "run", "build"]
     assert run.call_args_list[0].kwargs["cwd"] == viewer_dir
 
@@ -63,7 +63,7 @@ def test_build_runs_npm_install_even_when_node_modules_exists(tmp_path: Path) ->
     ):
         build_web_viewer_if_ready()
     assert run.call_count == 2
-    assert run.call_args_list[0].args[0] == ["npm", "install"]
+    assert run.call_args_list[0].args[0] == ["npm", "ci"]
     assert run.call_args_list[1].args[0] == ["npm", "run", "build"]
     assert run.call_args_list[0].kwargs["cwd"] == viewer_dir
 

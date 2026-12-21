@@ -4,6 +4,7 @@ import asyncio
 import gzip
 import json
 import mimetypes
+import os
 import sys
 import uuid
 import zlib
@@ -36,6 +37,15 @@ def web_port_for_platform(platform: str) -> int:
     if platform == "darwin":
         return WEB_PORT_DARWIN
     return WEB_PORT_LINUX
+
+
+def web_listen_port(platform: str | None = None) -> int:
+    port_env = os.environ.get("PORT")
+    if port_env is not None:
+        return int(port_env)
+    if platform is None:
+        platform = sys.platform
+    return web_port_for_platform(platform)
 
 
 WEB_PORT = web_port_for_platform(sys.platform)
@@ -1002,8 +1012,9 @@ async def run_web_ui(buttons: ButtonTargetSource, log_buffer: LogBuffer) -> Asyn
     async def client_handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         await _handle_client(reader, writer, buttons, log_buffer)
 
-    server = await asyncio.start_server(client_handler, WEB_HOST, WEB_PORT)
-    print(f"Navigator web UI at http://localhost:{WEB_PORT}")
+    port = web_listen_port()
+    server = await asyncio.start_server(client_handler, WEB_HOST, port)
+    print(f"Navigator web UI at http://{WEB_HOST}:{port}")
     try:
         yield
     finally:

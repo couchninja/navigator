@@ -9,6 +9,8 @@ env = { PYTHONPATH = "." }
 
 [tasks]
 nav = "python -u navigator/navigator_main.py"
+web-demo = "python -u navigator/web_demo_main.py"
+cloud-run-deploy = "bash deploy/cloud-run-deploy.sh"
 nav-watch = "python -m watchfiles --filter navigator.nav_watch_filter.NavigatorWatchFilter --grace-period 2 \"python -u navigator/navigator_main.py\" navigator/ gpio/ simulate/"
 nav-service-autostart = "bash systemd/install-navigator-service.sh"
 nav-service-autostart-off = "bash systemd/uninstall-navigator-service.sh"

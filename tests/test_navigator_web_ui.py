@@ -19,6 +19,7 @@ from navigator.web_ui import (
     begin_navigator_session,
     capture_stdout,
     navigator_session_id,
+    web_listen_port,
     web_port_for_platform,
 )
 from simulate.astronomy.constants import PointingTarget
@@ -101,6 +102,16 @@ def test_web_status_payload_combines_ui_fields(button_menu: ButtonMenu) -> None:
 def test_web_port_differs_on_darwin() -> None:
     assert web_port_for_platform("darwin") == 18765
     assert web_port_for_platform("linux") == 8765
+
+
+def test_web_listen_port_uses_port_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PORT", "8080")
+    assert web_listen_port("linux") == 8080
+
+
+def test_web_listen_port_falls_back_to_platform_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PORT", raising=False)
+    assert web_listen_port("linux") == 8765
 
 
 def test_viewer_asset_serves_earth_texture_from_dist() -> None:

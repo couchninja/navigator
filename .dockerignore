@@ -1,0 +1,13 @@
+.git
+.pixi
+.idea
+__pycache__
+**/.__pycache__
+**/*.py[cod]
+navigator/web_viewer/node_modules
+navigator/web_viewer/dist
+navigator/web_viewer/.tsbuildinfo
+logs
+.DS_Store
+build
+todo.md

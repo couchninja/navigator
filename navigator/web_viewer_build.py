@@ -17,7 +17,7 @@ def build_web_viewer_if_ready() -> None:
         return
     print("Ensuring navigator web viewer npm dependencies...")
     subprocess.run(
-        ["npm", "install"],
+        ["npm", "ci"],
         cwd=_WEB_VIEWER_DIR,
         check=True,
     )
@@ -67,3 +67,7 @@ def _web_viewer_source_paths() -> list[Path]:
     for pattern in ("public/**", "src/**"):
         paths.extend(p for p in root.glob(pattern) if p.is_file())
     return paths
+
+
+if __name__ == "__main__":
+    build_web_viewer_if_ready()
