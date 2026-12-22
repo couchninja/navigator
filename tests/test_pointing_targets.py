@@ -11,8 +11,9 @@ from simulate.astronomy.utils.ephemeris import (
     observer_surface_vector_and_euler_angles_for_target,
 )
 
-_CYGNUS = SkyCoord.from_name("Deneb")
-_LEO = SkyCoord.from_name("Regulus")
+# ICRS (SIMBAD); avoid SkyCoord.from_name at import — offline pytest disables sockets.
+_CYGNUS = SkyCoord(ra=310.3579167 * u.deg, dec=45.2803417 * u.deg, frame="icrs")
+_LEO = SkyCoord(ra=152.0929583 * u.deg, dec=11.9672083 * u.deg, frame="icrs")
 
 # Sample dates across one calendar year at the fixed observer (constants.OBSERVER_*).
 _YEAR_SAMPLE_DAYS = np.linspace(0, 365, 13)
