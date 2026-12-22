@@ -8,6 +8,7 @@ from trimesh.transformations import transform_points
 from gpio.button_config import pointing_target_button_rgba
 from simulate.astronomy.constants import PointingTarget
 from simulate.astronomy.earth_sun_scene import pointing_arrow_name
+from simulate.astronomy.simulation_clock import SimulationClock, set_time_scale_preset, time_scaling
 from simulate.astronomy.web_scene import reset_web_scene_cache, scene_snapshot_payload
 
 
@@ -228,7 +229,9 @@ def test_pointing_arrow_matches_trimesh_graph_in_root_frame() -> None:
     reset_web_scene_cache()
     target = PointingTarget.MOON
     payload = scene_snapshot_payload(target)
-    scene = web_scene._ensure_scene()
+    from simulate.astronomy.simulation_clock import global_simulation_clock
+
+    scene = web_scene._ensure_scene(global_simulation_clock())
     graph_world, _ = scene.graph.get("observer_velocity_arrow", ROOT_FRAME)
     payload_arrow = next(a for a in payload["arrows"] if a["name"] == pointing_arrow_name(target))
     graph_direction = graph_world[:3, 2].astype(float)
@@ -251,3 +254,15 @@ def test_observer_velocity_arrow_shaft_starts_beyond_observer_marker() -> None:
     gap = np.linalg.norm(arrow_base - observer_position)
     expected_gap = OBSERVER_VELOCITY_ARROW_SHAFT_START_OBSERVER_RADIUS_MULTIPLE * observer["radius"]
     assert np.isclose(gap, expected_gap, rtol=1e-6, atol=2e-11)
+
+
+def test_scene_snapshot_per_clock_does_not_mutate_global() -> None:
+    reset_web_scene_cache()
+    set_time_scale_preset("hour")
+    assert time_scaling() == 3600.0
+    local = SimulationClock()
+    local.set_time_scale_preset("day")
+    json.dumps(scene_snapshot_payload(PointingTarget.EARTH_ROTATION, clock=local))
+    assert time_scaling() == 3600.0
+    local.set_time_scale_preset("minute")
+    assert local.time_scaling() == 60.0

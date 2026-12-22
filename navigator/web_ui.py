@@ -16,11 +16,20 @@ from urllib.parse import parse_qs
 
 from gpio.button_menu import ButtonMenu
 from navigator.observer_speed import observer_speed_km_h
+from navigator.web_client_sessions import (
+    WebClientRegistry,
+    WebClientSession,
+    is_valid_client_id,
+    navigator_client_from_cookies,
+    new_client_id,
+    parse_cookie_header,
+    set_cookie_header,
+)
 from simulate.astronomy.constants import PointingTarget
 from simulate.astronomy.simulation_clock import (
-    set_time_scale_preset,
+    SimulationClock,
+    global_simulation_clock,
     simulation_time,
-    sync_to_realtime,
     time_scale_status_payload,
 )
 from simulate.astronomy.web_scene import scene_snapshot_payload
@@ -757,6 +766,26 @@ def _web_status_payload(
     return payload
 
 
+def _isolated_status_payload(
+    session: WebClientSession,
+    log_buffer: LogBuffer,
+    *,
+    include_logs: bool,
+) -> dict[str, object]:
+    target = session.target
+    speed_km_h = observer_speed_km_h(session.clock.simulation_time(), target)
+    payload: dict[str, object] = {
+        "target": target.value,
+        "target_label": target.label,
+        "speed_km_h": speed_km_h,
+        "time_scale": session.clock.time_scale_status_payload(),
+        "session": navigator_session_id(),
+    }
+    if include_logs:
+        payload["logs"] = log_buffer.lines()
+    return payload
+
+
 def _choose_content_encoding(accept_header: str) -> str | None:
     codings: list[tuple[float, str]] = []
     for part in accept_header.split(","):
@@ -806,7 +835,7 @@ def _compressible_response_body(body: bytes, content_type: str, status: int) -> 
     return mime not in _NO_COMPRESS_CONTENT_TYPES
 
 
-async def _read_request(reader: asyncio.StreamReader) -> tuple[str, str, bytes, str | None]:
+async def _read_request(reader: asyncio.StreamReader) -> tuple[str, str, bytes, str | None, str | None]:
     header = await reader.readuntil(b"\r\n\r\n")
     first_line = header.split(b"\r\n", 1)[0].decode("utf-8", errors="replace")
     parts = first_line.split()
@@ -814,22 +843,55 @@ async def _read_request(reader: asyncio.StreamReader) -> tuple[str, str, bytes, 
         raise ValueError("bad request line")
     method, path = parts[0], parts[1]
     accept_encoding = _accept_encoding_from_header(header)
+    cookie_header: str | None = None
     body = b""
     content_length = 0
     for line in header.split(b"\r\n")[1:]:
         if line.lower().startswith(b"content-length:"):
             content_length = int(line.split(b":", 1)[1].strip())
-            break
+        elif line.lower().startswith(b"cookie:"):
+            cookie_header = line.split(b":", 1)[1].decode("latin-1").strip()
     if content_length > 0:
         body = await reader.readexactly(content_length)
-    return method, path, body, accept_encoding
+    return method, path, body, accept_encoding, cookie_header
 
 
 def _apply_time_scale_preset(preset: str) -> None:
+    _apply_time_scale_preset_on_clock(global_simulation_clock(), preset)
+
+
+def _apply_time_scale_preset_on_clock(clock: SimulationClock, preset: str) -> None:
     if preset == "now":
-        sync_to_realtime()
+        clock.sync_to_realtime()
         return
-    set_time_scale_preset(preset)
+    clock.set_time_scale_preset(preset)
+
+
+def _isolated_session_from_cookies(
+    cookie_header: str | None,
+    registry: WebClientRegistry,
+) -> WebClientSession | None:
+    client_id = navigator_client_from_cookies(parse_cookie_header(cookie_header))
+    if client_id is None:
+        return None
+    return registry.session(client_id)
+
+
+def _index_response_headers(
+    *,
+    client_isolation: bool,
+    cookie_header: str | None,
+    registry: WebClientRegistry,
+) -> dict[str, str]:
+    headers = dict(_NO_STORE_HEADERS)
+    if not client_isolation:
+        return headers
+    client_id = navigator_client_from_cookies(parse_cookie_header(cookie_header))
+    if client_id is None or not is_valid_client_id(client_id):
+        client_id = new_client_id()
+        headers["Set-Cookie"] = set_cookie_header(client_id)
+    registry.session(client_id)
+    return headers
 
 
 def _legacy_pwa_route(route: str) -> bool:
@@ -905,18 +967,26 @@ async def _handle_client(
     writer: asyncio.StreamWriter,
     buttons: ButtonTargetSource,
     log_buffer: LogBuffer,
+    *,
+    client_isolation: bool,
+    client_registry: WebClientRegistry,
 ) -> None:
     try:
-        method, path, body, accept_encoding = await _read_request(reader)
+        method, path, body, accept_encoding, cookie_header = await _read_request(reader)
         route = _request_path(path)
+        isolated = _isolated_session_from_cookies(cookie_header, client_registry) if client_isolation else None
         if route == "/" and method == "GET":
-            body = _index_html().encode("utf-8")
+            page = _index_html().encode("utf-8")
             writer.write(
                 _http_response(
                     200,
-                    body,
+                    page,
                     "text/html; charset=utf-8",
-                    extra_headers=_NO_STORE_HEADERS,
+                    extra_headers=_index_response_headers(
+                        client_isolation=client_isolation,
+                        cookie_header=cookie_header,
+                        registry=client_registry,
+                    ),
                     accept_encoding=accept_encoding,
                 )
             )
@@ -947,35 +1017,80 @@ async def _handle_client(
             payload = json.dumps({"session": navigator_session_id()}).encode("utf-8")
             writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
         elif route == "/api/status" and method == "GET":
-            payload = json.dumps(
-                _web_status_payload(buttons, log_buffer, include_logs=_status_include_logs(path))
-            ).encode("utf-8")
-            writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
+            if client_isolation:
+                if isolated is None:
+                    writer.write(_http_response(400, b"bad request", "text/plain", accept_encoding=accept_encoding))
+                else:
+                    status_payload = _isolated_status_payload(
+                        isolated,
+                        log_buffer,
+                        include_logs=_status_include_logs(path),
+                    )
+                    payload = json.dumps(status_payload).encode("utf-8")
+                    writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
+            else:
+                payload = json.dumps(
+                    _web_status_payload(buttons, log_buffer, include_logs=_status_include_logs(path))
+                ).encode("utf-8")
+                writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
         elif route == "/api/scene" and method == "GET":
-            target = buttons.selected_button["target"]
-            include_ephemeris = _scene_include_ephemeris_orbit_paths(path)
-            snapshot = await asyncio.to_thread(
-                lambda: scene_snapshot_payload(
-                    target,
-                    include_ephemeris_orbit_paths=include_ephemeris,
-                ),
-            )
-            payload = json.dumps(snapshot).encode("utf-8")
-            writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
+            if client_isolation:
+                if isolated is None:
+                    writer.write(_http_response(400, b"bad request", "text/plain", accept_encoding=accept_encoding))
+                else:
+                    scene_target = isolated.target
+                    scene_clock = isolated.clock
+                    include_ephemeris = _scene_include_ephemeris_orbit_paths(path)
+
+                    def build_isolated_scene() -> dict[str, object]:
+                        return scene_snapshot_payload(
+                            scene_target,
+                            include_ephemeris_orbit_paths=include_ephemeris,
+                            clock=scene_clock,
+                        )
+
+                    snapshot = await asyncio.to_thread(build_isolated_scene)
+                    payload = json.dumps(snapshot).encode("utf-8")
+                    writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
+            else:
+                target = buttons.selected_button["target"]
+                include_ephemeris = _scene_include_ephemeris_orbit_paths(path)
+                snapshot = await asyncio.to_thread(
+                    lambda: scene_snapshot_payload(
+                        target,
+                        include_ephemeris_orbit_paths=include_ephemeris,
+                    ),
+                )
+                payload = json.dumps(snapshot).encode("utf-8")
+                writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
         elif route == "/api/time-scale" and method == "GET":
-            payload = json.dumps(time_scale_status_payload()).encode("utf-8")
-            writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
+            if client_isolation:
+                if isolated is None:
+                    writer.write(_http_response(400, b"bad request", "text/plain", accept_encoding=accept_encoding))
+                else:
+                    payload = json.dumps(isolated.clock.time_scale_status_payload()).encode("utf-8")
+                    writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
+            else:
+                payload = json.dumps(time_scale_status_payload()).encode("utf-8")
+                writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
         elif route == "/api/time-scale" and method == "POST":
             try:
                 data = json.loads(body.decode("utf-8"))
                 preset = data["preset"]
                 if not isinstance(preset, str):
                     raise ValueError("preset must be a string")
-                _apply_time_scale_preset(preset)
+                if client_isolation:
+                    if isolated is None:
+                        raise ValueError("missing client cookie")
+                    _apply_time_scale_preset_on_clock(isolated.clock, preset)
+                    time_payload = isolated.clock.time_scale_status_payload()
+                else:
+                    _apply_time_scale_preset(preset)
+                    time_payload = time_scale_status_payload()
             except (KeyError, ValueError, json.JSONDecodeError):
                 writer.write(_http_response(400, b"bad request", "text/plain", accept_encoding=accept_encoding))
             else:
-                payload = json.dumps(time_scale_status_payload()).encode("utf-8")
+                payload = json.dumps(time_payload).encode("utf-8")
                 writer.write(_http_response(200, payload, "application/json", accept_encoding=accept_encoding))
         elif route == "/api/target" and method == "POST":
             try:
@@ -983,7 +1098,12 @@ async def _handle_client(
                 target_value = data["target"]
                 if not isinstance(target_value, str):
                     raise ValueError("target must be a string")
-                buttons.select_target(PointingTarget(target_value))
+                if client_isolation:
+                    if isolated is None:
+                        raise ValueError("missing client cookie")
+                    isolated.target = PointingTarget(target_value)
+                else:
+                    buttons.select_target(PointingTarget(target_value))
             except (KeyError, ValueError, json.JSONDecodeError):
                 writer.write(_http_response(400, b"bad request", "text/plain", accept_encoding=accept_encoding))
             else:
@@ -1008,9 +1128,23 @@ async def _handle_client(
 
 
 @asynccontextmanager
-async def run_web_ui(buttons: ButtonTargetSource, log_buffer: LogBuffer) -> AsyncIterator[None]:
+async def run_web_ui(
+    buttons: ButtonTargetSource,
+    log_buffer: LogBuffer,
+    *,
+    client_isolation: bool = False,
+) -> AsyncIterator[None]:
+    client_registry = WebClientRegistry()
+
     async def client_handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await _handle_client(reader, writer, buttons, log_buffer)
+        await _handle_client(
+            reader,
+            writer,
+            buttons,
+            log_buffer,
+            client_isolation=client_isolation,
+            client_registry=client_registry,
+        )
 
     port = web_listen_port()
     server = await asyncio.start_server(client_handler, WEB_HOST, port)

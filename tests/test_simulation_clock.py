@@ -7,6 +7,7 @@ from simulate.astronomy.simulation_clock import (
     TIME_SCALE_ONE_DAY_PER_SECOND,
     TIME_SCALE_ONE_HOUR_PER_SECOND,
     TIME_SCALE_ONE_MINUTE_PER_SECOND,
+    SimulationClock,
     reset_simulation_clock,
     set_time_scale_preset,
     set_time_scaling,
@@ -54,3 +55,12 @@ def test_unknown_preset_raises() -> None:
     reset_simulation_clock()
     with pytest.raises(ValueError):
         set_time_scale_preset("invalid")
+
+
+def test_simulation_clock_instance_independent_of_global() -> None:
+    reset_simulation_clock()
+    local = SimulationClock()
+    local.set_time_scale_preset("day")
+    set_time_scale_preset("minute")
+    assert local.time_scaling() == TIME_SCALE_ONE_DAY_PER_SECOND
+    assert time_scaling() == TIME_SCALE_ONE_MINUTE_PER_SECOND

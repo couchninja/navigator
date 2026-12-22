@@ -7,11 +7,14 @@ from typing import Any, cast
 import pytest
 
 from gpio.button_menu import ButtonMenu
+from navigator.web_client_sessions import WebClientRegistry
 from navigator.web_ui import (
     LogBuffer,
     _choose_content_encoding,
     _http_response,
     _index_html,
+    _index_response_headers,
+    _isolated_status_payload,
     _status_include_logs,
     _status_payload,
     _viewer_asset,
@@ -131,6 +134,46 @@ def test_viewer_asset_rejects_standalone_shell_files() -> None:
     assert _viewer_asset("/manifest.webmanifest") is None
     assert _viewer_asset("/workbox-deadbeef.js") is None
     assert _viewer_asset("/sw.js") is None
+
+
+def test_isolated_status_payload_per_client(button_menu: ButtonMenu) -> None:
+    begin_navigator_session()
+    registry = WebClientRegistry()
+    first_id = "a" * 32
+    second_id = "b" * 32
+    first = registry.session(first_id)
+    second = registry.session(second_id)
+    first.target = PointingTarget.SUN
+    second.target = PointingTarget.MOON
+    first.clock.set_time_scale_preset("day")
+    second.clock.set_time_scale_preset("minute")
+    log_buffer = LogBuffer()
+    first_payload = _isolated_status_payload(first, log_buffer, include_logs=False)
+    second_payload = _isolated_status_payload(second, log_buffer, include_logs=False)
+    assert first_payload["target"] == PointingTarget.SUN.value
+    assert second_payload["target"] == PointingTarget.MOON.value
+    first_scale = cast(dict[str, Any], first_payload["time_scale"])
+    second_scale = cast(dict[str, Any], second_payload["time_scale"])
+    assert first_scale["preset"] == "day"
+    assert second_scale["preset"] == "minute"
+    shared_payload = _web_status_payload(button_menu, log_buffer, include_logs=False)
+    assert shared_payload["target"] == PointingTarget.EARTH_ROTATION.value
+    button_menu.select_target(PointingTarget.SUN)
+    assert button_menu.selected_button["target"] == PointingTarget.SUN
+
+
+def test_index_response_headers_sets_client_cookie_when_isolated() -> None:
+    registry = WebClientRegistry()
+    headers = _index_response_headers(
+        client_isolation=True,
+        cookie_header=None,
+        registry=registry,
+    )
+    cookie = headers["Set-Cookie"]
+    assert cookie.startswith("navigator_client=")
+    assert "HttpOnly" in cookie
+    client_id = cookie.removeprefix("navigator_client=").split(";", 1)[0]
+    assert registry.session(client_id).target == PointingTarget.EARTH_ROTATION
 
 
 def test_navigator_session_changes_each_run() -> None:

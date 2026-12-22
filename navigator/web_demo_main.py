@@ -28,7 +28,7 @@ async def web_demo_main() -> None:
             loop.add_signal_handler(sig, request_shutdown)
 
     with ButtonMenu() as buttons, capture_stdout(log_buffer):
-        async with run_web_ui(buttons, log_buffer):
+        async with run_web_ui(buttons, log_buffer, client_isolation=True):
             await stop.wait()
 
 

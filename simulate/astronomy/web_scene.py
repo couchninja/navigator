@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import weakref
 from typing import Any
 
 import numpy as np
@@ -27,10 +28,9 @@ from simulate.astronomy.earth_sun_scene import (
 )
 from simulate.astronomy.parametric_orbits import parametric_orbit_payloads
 from simulate.astronomy.simulation_clock import (
-    reanchor_wall_clock,
+    SimulationClock,
+    global_simulation_clock,
     reset_simulation_clock,
-    simulation_time,
-    time_scaling,
 )
 from simulate.astronomy.utils.ephemeris import earth_heliocentric_ecliptic_au, ecliptic_to_galactocentric_rotation
 
@@ -59,6 +59,7 @@ _EPHEMERIS_ORBIT_PATHS = frozenset(
 
 
 _cache_scene: trimesh.Scene | None = None
+_clock_scenes: weakref.WeakKeyDictionary[SimulationClock, trimesh.Scene] = weakref.WeakKeyDictionary()
 
 
 def reset_web_scene_cache() -> None:
@@ -71,38 +72,49 @@ def scene_snapshot_payload(
     pointing_target: PointingTarget,
     *,
     include_ephemeris_orbit_paths: bool = True,
+    clock: SimulationClock | None = None,
 ) -> dict[str, Any]:
-    scene = _ensure_scene()
+    active_clock = global_simulation_clock() if clock is None else clock
+    scene = _ensure_scene(active_clock)
     scene.metadata["pointing_target"] = pointing_target
-    _advance_animation(scene)
+    _advance_animation(scene, active_clock)
     return _serialize_scene(scene, pointing_target, include_ephemeris_orbit_paths=include_ephemeris_orbit_paths)
 
 
-def _ensure_scene() -> trimesh.Scene:
-    global _cache_scene
-    if _cache_scene is None:
-        start = simulation_time()
-        scene = build_earth_sun_scene(start)
-        reanchor_wall_clock()
-        start = simulation_time()
-        scene.metadata["earth_sun_animation"] = EarthSunAnimationState(
-            last_orbit_time=None,
-            last_moon_orbit_time=None,
-            last_iss_orbit_time=None,
-            time_scaling=time_scaling(),
-            current_time=start,
-        )
-        _cache_scene = scene
-        return scene
+def _ensure_scene(clock: SimulationClock) -> trimesh.Scene:
+    if clock is global_simulation_clock():
+        global _cache_scene
+        if _cache_scene is None:
+            _cache_scene = _build_scene_for_clock(clock)
+        return _cache_scene
 
-    return _cache_scene
+    scene = _clock_scenes.get(clock)
+    if scene is None:
+        scene = _build_scene_for_clock(clock)
+        _clock_scenes[clock] = scene
+    return scene
 
 
-def _advance_animation(scene: trimesh.Scene) -> None:
+def _build_scene_for_clock(clock: SimulationClock) -> trimesh.Scene:
+    start = clock.simulation_time()
+    scene = build_earth_sun_scene(start)
+    clock.reanchor_wall_clock()
+    start = clock.simulation_time()
+    scene.metadata["earth_sun_animation"] = EarthSunAnimationState(
+        last_orbit_time=None,
+        last_moon_orbit_time=None,
+        last_iss_orbit_time=None,
+        time_scaling=clock.time_scaling(),
+        current_time=start,
+    )
+    return scene
+
+
+def _advance_animation(scene: trimesh.Scene, clock: SimulationClock) -> None:
     animation = scene.metadata["earth_sun_animation"]
-    time = simulation_time()
+    time = clock.simulation_time()
     animation["current_time"] = time
-    animation["time_scaling"] = time_scaling()
+    animation["time_scaling"] = clock.time_scaling()
     camera_distance = CAMERA_DISTANCE_EARTH_RADII * EARTH_RADIUS_AU
     last_orbit_time, last_moon_orbit_time, last_iss_orbit_time = update_earth_sun_scene(
         scene,
