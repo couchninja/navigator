@@ -290,6 +290,8 @@ export class EarthSunViewer {
   private pointingTarget = "";
   /** Target changed before the next scene snapshot (e.g. ISS TLE) was loaded. */
   private pendingPointingTargetCamera = false;
+  private lastCameraAnimatedPointingTarget: string | null = null;
+  private targetCameraAnimationEnabled = true;
   private cameraOrbitTween: CameraOrbitTweenHandle | null = null;
   private cameraOrbitTweenUntil = 0;
   private sceneSnapshot: SceneSnapshot | null = null;
@@ -447,6 +449,19 @@ export class EarthSunViewer {
     this.alignNextSimCameraUpdateMs();
   }
 
+  setTargetCameraAnimationEnabled(enabled: boolean): void {
+    this.targetCameraAnimationEnabled = enabled;
+    if (!enabled) {
+      this.cameraOrbitTween?.stop();
+      this.cameraOrbitTween = null;
+      this.pendingSimMinuteCamera = false;
+    }
+    const sidebarInput = document.getElementById("camera-target-animation-control");
+    if (sidebarInput instanceof HTMLInputElement && sidebarInput.checked !== enabled) {
+      sidebarInput.checked = enabled;
+    }
+  }
+
   setIdleCameraInfinityEnabled(enabled: boolean): void {
     this.idleCameraInfinityEnabled = enabled;
     if (enabled) {
@@ -552,15 +567,22 @@ export class EarthSunViewer {
     }
     if (this.pendingPointingTargetCamera && this.pointingTarget !== "") {
       this.pendingPointingTargetCamera = false;
-      this.animateCameraForPointingTarget(snapshot);
+      const targetAlreadyFramed = this.pointingTarget === this.lastCameraAnimatedPointingTarget;
+      if (this.targetCameraAnimationEnabled && !targetAlreadyFramed) {
+        this.animateCameraForPointingTarget(snapshot);
+      }
+      this.lastCameraAnimatedPointingTarget = this.pointingTarget;
     } else if (
       this.pendingSimMinuteCamera &&
       !this.userControlsCamera &&
       !this.idleCameraInfinityEnabled &&
+      this.targetCameraAnimationEnabled &&
       this.pointingTarget !== ""
     ) {
       this.pendingSimMinuteCamera = false;
       this.animateCameraForPointingTarget(snapshot);
+    } else if (this.pendingSimMinuteCamera) {
+      this.pendingSimMinuteCamera = false;
     }
     this.lastRenderTime = 0;
   }
@@ -750,6 +772,7 @@ export class EarthSunViewer {
   private tickSimMinuteCamera(): void {
     if (
       this.idleCameraInfinityEnabled ||
+      !this.targetCameraAnimationEnabled ||
       this.userControlsCamera ||
       this.pointingTarget === "" ||
       this.sceneSnapshot === null

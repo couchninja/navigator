@@ -427,6 +427,10 @@ __TARGET_BUTTONS__
       Keplerian / TLE orbit lines
     </label>
     <label class="viewer-option">
+      <input type="checkbox" id="camera-target-animation-control" checked />
+      Target camera animation
+    </label>
+    <label class="viewer-option">
       <input type="checkbox" id="idle-camera-infinity-control" checked />
       Idle camera animation
     </label>

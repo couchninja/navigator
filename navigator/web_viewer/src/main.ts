@@ -309,6 +309,14 @@ export function startEarthSunViewer(mount: HTMLElement): EarthSunViewer {
     viewer.setParametricOrbitsVisible(sidebarParametricOrbits.checked);
   }
 
+  const sidebarTargetCameraAnimation = document.getElementById("camera-target-animation-control");
+  if (sidebarTargetCameraAnimation instanceof HTMLInputElement) {
+    sidebarTargetCameraAnimation.addEventListener("change", () => {
+      viewer.setTargetCameraAnimationEnabled(sidebarTargetCameraAnimation.checked);
+    });
+    viewer.setTargetCameraAnimationEnabled(sidebarTargetCameraAnimation.checked);
+  }
+
   const sidebarIdleCamera = document.getElementById("idle-camera-infinity-control");
   if (sidebarIdleCamera instanceof HTMLInputElement) {
     sidebarIdleCamera.addEventListener("change", () => {
